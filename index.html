@@ -1,0 +1,455 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#17120f">
+<title>ProCam Studio</title>
+
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#080706;color:white;font-family:Arial,sans-serif;overflow:hidden}
+button,select,input{font:inherit}
+button{cursor:pointer;border:0}
+.app{height:100dvh;width:100%;position:relative;overflow:hidden;background:#080706}
+#video{position:absolute;width:100%;height:100%;object-fit:cover;inset:0}
+#photoPreview{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#080706;display:none}
+.top{
+ position:absolute;top:0;left:0;right:0;height:95px;z-index:5;
+ display:flex;justify-content:space-between;align-items:center;padding:20px;
+ background:linear-gradient(#0008,transparent);
+}
+.brand{font-size:19px;letter-spacing:3px}
+.brand small{display:block;font-size:10px;color:#ddd;margin-top:6px;letter-spacing:2px}
+.circle{
+ width:49px;height:49px;border-radius:50%;color:white;
+ background:#ffffff24;border:1px solid #ffffff70;
+ backdrop-filter:blur(12px);font-size:20px;
+}
+.side{
+ position:absolute;right:14px;top:20%;z-index:6;
+ display:flex;flex-direction:column;gap:12px;
+}
+.side .circle{width:51px;height:51px}
+.zoom{
+ position:absolute;bottom:225px;left:50%;transform:translateX(-50%);
+ display:flex;gap:14px;z-index:6;
+}
+.zoom button{
+ border-radius:50%;width:49px;height:49px;
+ color:white;background:#2229;border:1px solid #ffffff55;
+}
+.zoom button.active{background:white;color:#21170f}
+.bottom{
+ position:absolute;bottom:0;left:0;right:0;height:205px;z-index:5;
+ padding:10px 15px 22px;
+ background:linear-gradient(transparent,#0009);
+}
+.modes{display:flex;justify-content:center;gap:12px;margin-bottom:18px}
+.mode{padding:12px 18px;border-radius:30px;background:#ffffff30;color:white}
+.mode.active{background:#fff;color:#21170f}
+.captureRow{display:flex;align-items:center;justify-content:space-around}
+.capture{
+ width:78px;height:78px;border-radius:50%;background:white;
+ border:7px solid #ffffff70;box-shadow:0 0 0 2px #333;
+}
+.capture.recording{background:#e52b25}
+.smallBtn{
+ width:52px;height:52px;border-radius:50%;color:white;
+ background:#ffffff30;border:1px solid #ffffff80;font-size:19px;
+}
+#grid{
+ position:absolute;inset:0;pointer-events:none;display:none;z-index:2;
+ background:linear-gradient(90deg,transparent 33%,#ffffff55 33.3%,transparent 33.6%,transparent 66%,#ffffff55 66.3%,transparent 66.6%),
+ linear-gradient(0deg,transparent 33%,#ffffff55 33.3%,transparent 33.6%,transparent 66%,#ffffff55 66.3%,transparent 66.6%);
+}
+#status{
+ position:absolute;top:110px;left:50%;transform:translateX(-50%);
+ z-index:4;background:#0008;padding:8px 14px;border-radius:20px;
+ font-size:11px;white-space:nowrap;
+}
+#focusRing{
+ display:none;position:absolute;width:65px;height:65px;border:2px solid #e6c28d;
+ transform:translate(-50%,-50%);border-radius:5px;pointer-events:none;z-index:4;
+}
+.panel{
+ display:none;position:absolute;z-index:12;left:7px;right:7px;bottom:8px;
+ max-height:72%;overflow-y:auto;background:#f1e5d9;color:#302016;
+ border-radius:20px;padding:16px;box-shadow:0 5px 30px #000b;
+}
+.panel.open{display:block}
+.panelHeader{display:flex;justify-content:space-between;align-items:center;margin-bottom:15px}
+.panelHeader h3{font-size:16px}
+.close{background:#563b29;color:white;padding:9px 14px;border-radius:10px}
+.section{font-weight:bold;font-size:12px;color:#805638;margin:17px 0 9px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.preset{
+ background:#dfcbbb;color:#39271b;padding:12px 4px;
+ min-height:44px;border-radius:10px;font-size:11px;
+}
+.preset.active{background:#69452d;color:white}
+.control{margin:15px 0}
+.control label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px}
+.control input{width:100%;accent-color:#795239}
+.control select{width:100%;padding:12px;border:0;border-radius:9px;background:#dfcbbb;color:#302016}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.action{padding:11px 13px;background:#795239;color:white;border-radius:10px;font-size:12px}
+.note{font-size:11px;line-height:1.6;color:#695344;margin-top:14px}
+#toast{
+ display:none;position:absolute;z-index:20;top:155px;left:50%;
+ transform:translateX(-50%);background:#21170fe8;color:white;
+ border-radius:20px;padding:10px 15px;font-size:12px;text-align:center;
+ max-width:90%;
+}
+#fileInput{display:none}
+@media(max-height:700px){
+ .side{top:17%;gap:7px}.side .circle{width:43px;height:43px}
+ .zoom{bottom:195px}.zoom button{width:43px;height:43px}
+ .bottom{height:180px}.capture{width:68px;height:68px}
+ .modes{margin-bottom:12px}
+}
+</style>
+</head>
+
+<body>
+<div class="app">
+
+<video id="video" autoplay playsinline muted></video>
+<img id="photoPreview" alt="Gallery preview">
+<div id="grid"></div>
+<div id="focusRing"></div>
+<div id="status">CAMERA NOT STARTED</div>
+<div id="toast"></div>
+
+<header class="top">
+ <div class="brand">PROCAM STUDIO<small>PROFESSIONAL CAMERA</small></div>
+ <button class="circle" id="settingsBtn">⚙</button>
+</header>
+
+<div class="side">
+ <button class="circle" id="flashBtn">⚡</button>
+ <button class="circle" id="gridBtn">▦</button>
+ <button class="circle" id="phoneBtn">📱</button>
+ <button class="circle" id="cameraBtn">📷</button>
+ <button class="circle" id="switchBtn">↻</button>
+ <button class="circle" id="proBtn">PRO</button>
+</div>
+
+<div class="zoom">
+ <button class="active" data-zoom="1">1×</button>
+ <button data-zoom="2">2×</button>
+ <button data-zoom="3">3×</button>
+</div>
+
+<div class="bottom">
+ <div class="modes">
+  <button class="mode active" data-mode="photo">PHOTO</button>
+  <button class="mode" data-mode="video">VIDEO</button>
+  <button class="mode" data-mode="portrait">PORTRAIT</button>
+ </div>
+ <div class="captureRow">
+  <button class="smallBtn" id="galleryBtn">▣</button>
+  <button class="capture" id="captureBtn"></button>
+  <button class="smallBtn" id="startBtn">▶</button>
+ </div>
+</div>
+
+<!-- PHONE PRESETS -->
+<section class="panel" id="phones">
+ <div class="panelHeader"><h3>PHONE CAMERA PRESETS</h3><button class="close">✕</button></div>
+ <div id="phoneGroups"></div>
+</section>
+
+<!-- CAMERA PRESETS -->
+<section class="panel" id="cameras">
+ <div class="panelHeader"><h3>CAMERA PRESETS</h3><button class="close">✕</button></div>
+ <div id="cameraGroups"></div>
+</section>
+
+<!-- SETTINGS -->
+<section class="panel" id="settings">
+ <div class="panelHeader"><h3>PRO CAMERA SETTINGS</h3><button class="close">✕</button></div>
+
+ <div class="section">IMAGE SETTINGS</div>
+ <div class="control"><label>Brightness <span id="brightnessV">100%</span></label><input id="brightness" type="range" min="40" max="160" value="100"></div>
+ <div class="control"><label>Contrast <span id="contrastV">100%</span></label><input id="contrast" type="range" min="50" max="180" value="100"></div>
+ <div class="control"><label>Saturation <span id="saturationV">100%</span></label><input id="saturation" type="range" min="0" max="200" value="100"></div>
+ <div class="control"><label>Exposure <span id="exposureV">0</span></label><input id="exposure" type="range" min="-40" max="40" value="0"></div>
+
+ <div class="section">HDR SETTINGS</div>
+ <div class="control"><label>HDR strength <span id="hdrV">50%</span></label><input id="hdr" type="range" min="0" max="100" value="50"></div>
+ <div class="control"><label>Highlights <span id="highlightsV">0</span></label><input id="highlights" type="range" min="-50" max="50" value="0"></div>
+ <div class="control"><label>Shadows <span id="shadowsV">0</span></label><input id="shadows" type="range" min="-50" max="50" value="0"></div>
+ <button class="action" id="hdrBtn">HDR OFF</button>
+
+ <div class="section">WHITE BALANCE</div>
+ <div class="control"><label>White Balance</label>
+ <select id="wb">
+  <option value="0">Auto</option><option value="5">Daylight</option>
+  <option value="12">Cloudy</option><option value="18">Shade</option>
+  <option value="-22">Tungsten</option><option value="-10">Fluorescent</option>
+ </select></div>
+ <div class="control"><label>Temperature <span id="tempV">0</span></label><input id="temp" type="range" min="-40" max="40" value="0"></div>
+ <div class="control"><label>Tint <span id="tintV">0</span></label><input id="tint" type="range" min="-30" max="30" value="0"></div>
+
+ <div class="section">CAMERA TOOLS</div>
+ <div class="control"><label>Photo ratio</label><select id="ratio"><option>4:3</option><option>16:9</option><option>1:1</option></select></div>
+ <div class="actions">
+  <button class="action" id="aiBtn">✨ AI ENHANCE</button>
+  <button class="action" id="focusBtn">AUTO FOCUS</button>
+  <button class="action" id="timerBtn">3 SEC TIMER</button>
+  <button class="action" id="resetBtn">RESET</button>
+ </div>
+ <p class="note">HDR and AI Enhance are simulated image looks, not true sensor HDR or cloud-based AI processing. Portrait blur and manual focus depend on device/browser support.</p>
+</section>
+
+<input type="file" id="fileInput" accept="image/*,video/*">
+</div>
+
+<script>
+"use strict";
+
+const $=id=>document.getElementById(id);
+const video=$("video");
+const preview=$("photoPreview");
+let stream=null,mode="photo",facing="environment";
+let zoom=1,baseFilter="",hdrOn=false,recording=false;
+let recorder=null,canvasStream=null,drawFrameId=null;
+let timerBusy=false,flashOn=false,gridOn=false;
+let galleryURL=null;
+
+const values={
+ brightness:100,contrast:100,saturation:100,exposure:0,
+ hdr:50,highlights:0,shadows:0,temp:0,tint:0,wb:0
+};
+
+function toast(t){
+ const el=$("toast");el.textContent=t;el.style.display="block";
+ clearTimeout(toast.timer);
+ toast.timer=setTimeout(()=>el.style.display="none",2400);
+}
+function openPanel(id){
+ document.querySelectorAll(".panel").forEach(p=>p.classList.remove("open"));
+ $(id).classList.add("open");
+}
+function closePanels(){
+ document.querySelectorAll(".panel").forEach(p=>p.classList.remove("open"));
+}
+document.querySelectorAll(".close").forEach(b=>b.addEventListener("click",closePanels));
+
+const phoneData={
+ "APPLE IPHONE":["iPhone Natural","iPhone Vivid","iPhone Warm","iPhone Cool","iPhone Rich","iPhone Cinematic","iPhone Portrait","iPhone Night"],
+ "SAMSUNG GALAXY":["Galaxy Natural","Galaxy Vivid","Galaxy Warm","Galaxy Cool","Galaxy Portrait","Galaxy Landscape","Galaxy Night"],
+ "GOOGLE PIXEL":["Pixel Natural","Pixel HDR","Pixel Warm","Pixel Cool","Pixel Portrait","Pixel Night"],
+ "XIAOMI / REDMI / POCO":["Xiaomi Vivid","Xiaomi Natural","Redmi Standard","Redmi Vivid","POCO Dynamic","POCO Cinema"],
+ "ONEPLUS / OPPO / VIVO / REALME":["OnePlus Natural","OnePlus Vivid","OPPO Portrait","Vivo Vivid","Vivo Portrait","Realme Vivid"],
+ "OTHER PHONES":["Motorola Natural","Nothing Clean","Sony Xperia","Bright Day","Deep Night","Soft Look"]
+};
+const cameraData={
+ "SONY":["Sony Standard","Sony Vivid","Sony S-Cinetone Look","Sony S-Log Look","Sony Portrait"],
+ "CANON":["Canon Neutral","Canon Standard","Canon Portrait","Canon Landscape","Canon Cinema"],
+ "NIKON":["Nikon Standard","Nikon Neutral","Nikon Vivid","Nikon Portrait","Nikon Landscape"],
+ "FUJIFILM":["Fuji Provia Look","Fuji Velvia Look","Fuji Astia Look","Fuji Classic Chrome","Fuji Acros"],
+ "LEICA / PANASONIC":["Leica Natural","Leica Monochrome","Leica Rich","Lumix Natural","Lumix Cinema"],
+ "CINEMA CAMERAS":["Blackmagic Film","RED Cinema","ARRI Film","Hollywood Warm","Teal & Orange"],
+ "CREATIVE LOOKS":["Cinematic","Vintage Film","Black & White","Moody","Golden Hour","Cool Blue","Dreamy","Street","Brown & Cream"]
+};
+
+function filterFor(name){
+ const n=name.toLowerCase();
+ if(n.includes("black & white")||n.includes("monochrome")||n.includes("acros"))return "grayscale(1) contrast(1.18)";
+ if(n.includes("vivid")||n.includes("velvia")||n.includes("landscape"))return "saturate(1.35) contrast(1.12)";
+ if(n.includes("warm")||n.includes("golden")||n.includes("brown"))return "sepia(.14) saturate(1.12)";
+ if(n.includes("cool")||n.includes("blue"))return "hue-rotate(12deg) saturate(1.08)";
+ if(n.includes("night"))return "brightness(1.12) contrast(1.08)";
+ if(n.includes("cinema")||n.includes("cinematic")||n.includes("film"))return "contrast(1.14) saturate(1.08)";
+ if(n.includes("soft")||n.includes("dreamy"))return "brightness(1.08) contrast(.94)";
+ if(n.includes("log"))return "contrast(.86) saturate(.82)";
+ if(n.includes("portrait"))return "brightness(1.06) saturate(.96)";
+ return "contrast(1.06) saturate(1.05)";
+}
+
+function buildPresets(data,target){
+ Object.entries(data).forEach(([heading,names])=>{
+  const title=document.createElement("div");title.className="section";title.textContent=heading;
+  $(target).appendChild(title);
+  const grid=document.createElement("div");grid.className="grid";
+  names.forEach(name=>{
+   const b=document.createElement("button");b.className="preset";b.textContent=name;
+   b.addEventListener("click",()=>{
+    baseFilter=filterFor(name);
+    document.querySelectorAll(".preset").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");updatePreview();toast(name+" applied");
+   });
+   grid.appendChild(b);
+  });
+  $(target).appendChild(grid);
+ });
+}
+buildPresets(phoneData,"phoneGroups");
+buildPresets(cameraData,"cameraGroups");
+
+function currentFilter(){
+ const b=values.brightness+values.exposure;
+ const c=values.contrast+(hdrOn?values.hdr*.10:0);
+ const t=values.temp+values.wb;
+ const tint=values.tint;
+ return [
+  baseFilter,
+  `brightness(${Math.max(10,b)}%)`,
+  `contrast(${c}%)`,
+  `saturate(${values.saturation}%)`,
+  `sepia(${Math.max(0,t)*.35}%)`,
+  `hue-rotate(${Math.min(0,t)*.3+tint*.3}deg)`
+ ].filter(Boolean).join(" ");
+}
+function updatePreview(){
+ video.style.filter=currentFilter();
+ video.style.transform=(facing==="user"?"scaleX(-1) ":"")+`scale(${zoom})`;
+}
+function updateLabels(){
+ const suffix={brightness:"%",contrast:"%",saturation:"%",exposure:"",hdr:"%",highlights:"",shadows:"",temp:"",tint:""};
+ Object.entries(suffix).forEach(([k,u])=>$(k+"V").textContent=values[k]+u);
+}
+["brightness","contrast","saturation","exposure","hdr","highlights","shadows","temp","tint"].forEach(id=>{
+ $(id).addEventListener("input",e=>{
+  values[id]=Number(e.target.value);updateLabels();updatePreview();
+ });
+});
+$("wb").addEventListener("change",e=>{values.wb=Number(e.target.value);updatePreview();});
+
+async function startCamera(){
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){
+  toast("Camera requires HTTPS. Open your secure website.");return;
+ }
+ if(recording){toast("Stop recording first.");return;}
+ try{
+  if(stream)stream.getTracks().forEach(t=>t.stop());
+  video.srcObject=null;
+  $("status").textContent="STARTING CAMERA...";
+  try{
+   stream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720},frameRate:{ideal:30}},
+    audio:true
+   });
+  }catch(e){
+   stream=await navigator.mediaDevices.getUserMedia({
+    video:{facingMode:{ideal:facing},width:{ideal:1280},height:{ideal:720}},audio:false
+   });
+  }
+  video.srcObject=stream;video.muted=true;await video.play();
+  video.style.display="block";preview.style.display="none";
+  $("status").textContent=facing==="user"?"FRONT CAMERA READY":"REAR CAMERA READY";
+  updatePreview();toast("Camera ready");
+ }catch(e){
+  $("status").textContent="CAMERA ERROR";
+  toast("Allow camera permission and reload. "+e.message);
+ }
+}
+
+function capturePhoto(){
+ if(!stream||video.readyState<2){toast("Start the camera first.");return;}
+ const vw=video.videoWidth,vh=video.videoHeight;
+ let w=Math.min(vw,1920),h=Math.round(w*vh/vw);
+ const ratio=$("ratio").value==="1:1"?1:$("ratio").value==="16:9"?16/9:4/3;
+ if(w/h>ratio)w=Math.round(h*ratio);else h=Math.round(w/ratio);
+ const c=document.createElement("canvas");c.width=w;c.height=h;
+ const x=c.getContext("2d");
+ x.filter=currentFilter();
+ if(facing==="user"){x.translate(w,0);x.scale(-1,1);}
+ const sourceRatio=vw/vh;
+ let sx=0,sy=0,sw=vw,sh=vh;
+ if(sourceRatio>ratio){sw=vh*ratio;sx=(vw-sw)/2;}
+ else{sh=vw/ratio;sy=(vh-sh)/2;}
+ x.drawImage(video,sx,sy,sw,sh,0,0,w,h);
+ c.toBlob(blob=>{
+  if(!blob){toast("Photo could not be saved.");return;}
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download="ProCam-"+Date.now()+".jpg";a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+  toast("Photo saved");
+ },"image/jpeg",.94);
+}
+
+function drawRecording(){
+ if(!recording)return;
+ const w=canvasStream._canvas.width,h=canvasStream._canvas.height;
+ const c=canvasStream._canvas,ctx=c.getContext("2d");
+ ctx.filter=currentFilter();
+ if(facing==="user"){ctx.save();ctx.translate(w,0);ctx.scale(-1,1);ctx.drawImage(video,0,0,w,h);ctx.restore();}
+ else ctx.drawImage(video,0,0,w,h);
+ drawFrameId=requestAnimationFrame(drawRecording);
+}
+function startRecording(){
+ if(!stream||video.readyState<2){toast("Start the camera first.");return;}
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast("This browser does not support video recording.");return;}
+ try{
+  const c=document.createElement("canvas");
+  c.width=Math.min(video.videoWidth,1280);
+  c.height=Math.round(c.width*video.videoHeight/video.videoWidth);
+  const cs=c.captureStream(24);
+  stream.getAudioTracks().forEach(t=>cs.addTrack(t));
+  let opts={};
+  if(MediaRecorder.isTypeSupported("video/webm;codecs=vp8"))opts.mimeType="video/webm;codecs=vp8";
+  const r=new MediaRecorder(cs,opts),chunks=[];
+  r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
+  r.onstop=()=>{
+   const blob=new Blob(chunks,{type:r.mimeType||"video/webm"});
+   const url=URL.createObjectURL(blob),a=document.createElement("a");
+   a.href=url;a.download="ProCam-Video-"+Date.now()+".webm";a.click();
+   setTimeout(()=>URL.revokeObjectURL(url),10000);
+   cs.getTracks().forEach(t=>t.stop());
+   cancelAnimationFrame(drawFrameId);
+   recording=false;captureBtn.classList.remove("recording");
+   $("status").textContent="VIDEO SAVED";toast("Video saved");
+  };
+  // Keep the canvas reference accessible while recording.
+  cs._canvas=c;canvasStream=cs;recorder=r;
+  recording=true;captureBtn.classList.add("recording");
+  r.start(500);drawRecording();$("status").textContent="● RECORDING";
+  toast("Recording started");
+ }catch(e){toast("Recording failed: "+e.message);}
+}
+function stopRecording(){
+ if(recorder&&recorder.state!=="inactive")recorder.stop();
+}
+function shutter(){
+ if(mode==="video"){recording?stopRecording():startRecording();}
+ else capturePhoto();
+}
+function setMode(m){
+ if(recording&&m!=="video"){toast("Stop video recording first.");return;}
+ mode=m;
+ document.querySelectorAll(".mode").forEach(b=>b.classList.toggle("active",b.dataset.mode===m));
+ captureBtn.classList.toggle("recording",m==="video"&&recording);
+ toast(m.toUpperCase()+" MODE");
+}
+document.querySelectorAll(".mode").forEach(b=>b.addEventListener("click",()=>setMode(b.dataset.mode)));
+
+async function switchCamera(){
+ if(recording){toast("Stop recording first.");return;}
+ facing=facing==="environment"?"user":"environment";await startCamera();
+}
+async function toggleFlash(){
+ if(!stream){toast("Start camera first.");return;}
+ try{
+  const track=stream.getVideoTracks()[0],caps=track.getCapabilities?.()||{};
+  if(!caps.torch){toast("Flash not supported by this camera.");return;}
+  flashOn=!flashOn;await track.applyConstraints({advanced:[{torch:flashOn}]});
+  $("flashBtn").textContent=flashOn?"⚡ ON":"⚡";toast("Flash "+(flashOn?"ON":"OFF"));
+ }catch(e){toast("Flash unavailable.");}
+}
+function toggleGrid(){
+ gridOn=!gridOn;$("grid").style.display=gridOn?"block":"none";
+ $("gridBtn").textContent=gridOn?"▦ ON":"▦";
+}
+async function focus(){
+ if(!stream){toast("Start camera first.");return;}
+ try{
+  const track=stream.getVideoTracks()[0],caps=track.getCapabilities?.()||{};
+  if(caps.focusMode){
+   const f=caps.focusMode.includes("continuous")?"continuous":caps.focusMode[0];
+   await track.applyConstraints({advanced:[{focusMode:f}]});
+   toast("Autofocus requested");
+  }else toast("Autof
