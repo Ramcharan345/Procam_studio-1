@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -40,6 +41,10 @@ button{cursor:pointer;border:0}
   width:100%;
   height:100%;
   object-fit:cover;
+}
+
+#video{
+  transform-origin:center;
 }
 
 #photoPreview{
@@ -433,7 +438,6 @@ button{cursor:pointer;border:0}
   </div>
 </div>
 
-<!-- PHONE PRESETS -->
 <section class="panel" id="phones">
   <div class="panelHeader">
     <h3>PHONE CAMERA PRESETS</h3>
@@ -442,7 +446,6 @@ button{cursor:pointer;border:0}
   <div id="phoneGroups"></div>
 </section>
 
-<!-- CAMERA PRESETS -->
 <section class="panel" id="cameras">
   <div class="panelHeader">
     <h3>CAMERA PRESETS</h3>
@@ -451,7 +454,6 @@ button{cursor:pointer;border:0}
   <div id="cameraGroups"></div>
 </section>
 
-<!-- SETTINGS -->
 <section class="panel" id="settings">
   <div class="panelHeader">
     <h3>PRO CAMERA SETTINGS</h3>
@@ -523,7 +525,6 @@ button{cursor:pointer;border:0}
   </p>
 </section>
 
-<!-- WHITE BALANCE -->
 <section class="panel" id="whiteBalance">
   <div class="panelHeader">
     <h3>WHITE BALANCE</h3>
@@ -585,6 +586,7 @@ let gridOn = false;
 let timerSeconds = 0;
 let timerBusy = false;
 let galleryURL = null;
+let cameraStarting = false;
 
 const values = {
   brightness:100,
@@ -846,12 +848,18 @@ function updateLabels(){
   $("tintV").textContent = values.tint;
 }
 
-/* CAMERA START */
+/* CAMERA START - FRONT AND REAR CAMERA FIX */
 
-async function startCamera(){
+async function startCamera(targetFacing = facing){
+
+  if(cameraStarting){
+    toast("Camera is starting...");
+    return;
+  }
+
   if(!navigator.mediaDevices ||
      !navigator.mediaDevices.getUserMedia){
-    toast("Camera needs HTTPS. Open your GitHub Pages website.");
+    toast("Camera requires HTTPS. Open GitHub Pages.");
     return;
   }
 
@@ -860,50 +868,172 @@ async function startCamera(){
     return;
   }
 
+  cameraStarting = true;
+  const oldStream = stream;
+  stream = null;
+
+  setStatus("STARTING CAMERA...");
+
   try{
-    if(stream){
-      stream.getTracks().forEach(track=>track.stop());
+
+    // Stop the previous camera
+    if(oldStream){
+      oldStream.getTracks().forEach(track=>{
+        track.stop();
+      });
     }
 
+    video.pause();
     video.srcObject = null;
-    setStatus("STARTING CAMERA...");
 
-    const constraints = {
-      audio:false,
-      video:{
-        facingMode:{ideal:facing},
-        width:{ideal:1280},
-        height:{ideal:720},
-        frameRate:{ideal:30}
-      }
+    await new Promise(resolve=>setTimeout(resolve,250));
+
+    const devices =
+      await navigator.mediaDevices.enumerateDevices();
+
+    const cameras = devices.filter(
+      device=>device.kind==="videoinput"
+    );
+
+    // Find front and rear cameras
+    const frontCamera = cameras.find(device=>
+      /front|user|selfie|facetime/i.test(device.label)
+    );
+
+    const rearCamera = cameras.find(device=>
+      /back|rear|environment|world/i.test(device.label)
+    );
+
+    const selectedCamera =
+      targetFacing==="user" ? frontCamera : rearCamera;
+
+    const baseVideo = {
+      width:{ideal:1280},
+      height:{ideal:720},
+      frameRate:{ideal:30}
     };
 
-    stream = await navigator.mediaDevices.getUserMedia(constraints);
+    let newStream = null;
+
+    // Method 1: Select camera using device ID
+    if(selectedCamera && selectedCamera.deviceId){
+
+      try{
+        newStream =
+          await navigator.mediaDevices.getUserMedia({
+            audio:false,
+            video:{
+              ...baseVideo,
+              deviceId:{
+                exact:selectedCamera.deviceId
+              }
+            }
+          });
+      }catch(error){
+        console.warn("Device ID selection failed:",error);
+      }
+    }
+
+    // Method 2: Exact front/rear camera selection
+    if(!newStream){
+
+      try{
+        newStream =
+          await navigator.mediaDevices.getUserMedia({
+            audio:false,
+            video:{
+              ...baseVideo,
+              facingMode:{
+                exact:targetFacing
+              }
+            }
+          });
+      }catch(error){
+        console.warn("Exact facing mode failed:",error);
+      }
+    }
+
+    // Method 3: Browser fallback
+    if(!newStream){
+
+      newStream =
+        await navigator.mediaDevices.getUserMedia({
+          audio:false,
+          video:{
+            ...baseVideo,
+            facingMode:{
+              ideal:targetFacing
+            }
+          }
+        });
+    }
+
+    stream = newStream;
+    facing = targetFacing;
 
     video.srcObject = stream;
     video.muted = true;
+    video.playsInline = true;
 
     await video.play();
 
     video.style.display = "block";
     preview.style.display = "none";
+
     $("startCamera").style.display = "none";
 
-    setStatus(facing==="user" ?
-      "FRONT CAMERA READY" : "REAR CAMERA READY");
+    // Reset flash state when switching cameras
+    flashOn = false;
+    $("flashBtn").textContent = "⚡";
+
+    setStatus(
+      facing==="user"
+      ? "FRONT CAMERA READY"
+      : "REAR CAMERA READY"
+    );
 
     updatePreview();
-    toast("Camera ready");
+
+    toast(
+      facing==="user"
+      ? "Front camera ready"
+      : "Rear camera ready"
+    );
 
   }catch(error){
-    console.error(error);
+
+    console.error("Camera error:",error);
+
+    if(stream){
+      stream.getTracks().forEach(track=>track.stop());
+    }
+
+    stream = null;
+    video.srcObject = null;
+
     setStatus("CAMERA ERROR");
     $("startCamera").style.display = "block";
-    toast("Allow camera permission in browser settings.");
+
+    if(error.name==="NotAllowedError"){
+      toast("Allow camera permission in Chrome.");
+    }
+    else if(error.name==="NotFoundError"){
+      toast("Requested camera not found.");
+    }
+    else if(error.name==="NotReadableError"){
+      toast("Camera busy. Close other camera apps.");
+    }
+    else if(error.name==="OverconstrainedError"){
+      toast("Camera setting not supported. Try again.");
+    }
+    else{
+      toast("Camera error: "+error.name);
+    }
+
+  }finally{
+    cameraStarting = false;
   }
 }
-
-$("startCamera").addEventListener("click",startCamera);
 
 /* PHOTO CAPTURE */
 
@@ -1198,16 +1328,19 @@ document.querySelectorAll("[data-zoom]").forEach(button=>{
   });
 });
 
-/* CAMERA SWITCH */
+/* CAMERA SWITCH - FRONT / REAR */
 
 async function switchCamera(){
+
   if(recording){
     toast("Stop recording first.");
     return;
   }
 
-  facing = facing==="environment" ? "user" : "environment";
-  await startCamera();
+  const nextFacing =
+    facing==="environment" ? "user" : "environment";
+
+  await startCamera(nextFacing);
 }
 
 $("switchBtn").addEventListener("click",switchCamera);
@@ -1396,7 +1529,8 @@ $("fileInput").addEventListener("change",e=>{
     preview.src = galleryURL;
     preview.style.display = "block";
     video.style.display = "none";
-  }else if(file.type.startsWith("video/")){
+  }
+  else if(file.type.startsWith("video/")){
     video.srcObject = null;
     video.src = galleryURL;
     video.controls = true;
@@ -1410,9 +1544,15 @@ $("fileInput").addEventListener("change",e=>{
   $("startCamera").textContent = "BACK TO CAMERA";
   setStatus("GALLERY PREVIEW");
   toast("Gallery file opened");
+
+  // Ensure selecting the same file again triggers change
+  e.target.value = "";
 });
 
-$("startCamera").addEventListener("click",()=>{
+/* SINGLE START CAMERA BUTTON HANDLER */
+
+$("startCamera").addEventListener("click",async()=>{
+
   if(video.src && !video.srcObject){
     video.pause();
     video.removeAttribute("src");
@@ -1421,14 +1561,16 @@ $("startCamera").addEventListener("click",()=>{
   }
 
   preview.style.display = "none";
-  startCamera();
+  video.style.display = "block";
+
+  await startCamera(facing);
 });
 
 /* STARTUP */
 
 updateLabels();
 updatePreview();
-</script>
 
+</script>
 </body>
 </html>
